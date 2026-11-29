@@ -87,13 +87,13 @@ details summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items
 .sheet .acts .btn{flex:1 1 140px}
 textarea{width:100%;min-height:140px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font:14px/1.5 Rubik,sans-serif}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
-@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.nums{justify-content:flex-start}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.edit{grid-template-columns:minmax(0,1fr) 70px 44px}.edit .u{display:none}.sub{display:none}}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.nums{justify-content:flex-start}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.edit{grid-template-columns:minmax(0,1fr) 70px 44px}.edit .u{display:none}.sub{display:block;font-size:12px}}
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(20px);opacity:0}}}
 </style>
 </head>
 <body>
 <header>
-  <div class="top"><h1>הזמנות <span>אר-אל</span></h1><div class="sub" id="sub">מחסן רמה״ח</div></div>
+  <div class="top"><h1>הזמנות <span>אר-אל</span></h1><div class="sub" id="sub">מחסן רמה״ח · גרסה 4</div></div>
   <nav id="nav"><a href="#count">ספירה והזמנה</a><a href="#trends">ממוצעים ומגמות</a><a href="#history">היסטוריה</a><a href="#items">פריטים ותקנים</a></nav>
 </header>
 <main id="main"><div class="empty">טוען…</div></main>
@@ -185,7 +185,7 @@ function vCount(){
     if(filter==='order')return o>0;if(filter==='todo')return l.stock==null;if(filter==='over')return isOver(it);return true});
   const counted=items.filter(it=>(draft.lines[it.id]||{}).stock!=null).length;
   return `<div class="note">ספירה מתאריך ${dShow(draft.date)} · נספרו ${counted} מתוך ${items.length}. ממלאים את <b>יש</b> והאפליקציה מחשבת כמה <b>להזמין</b> לפי התקן. אפשר לשנות כמות ידנית.</div>
-  <div class="bar"><input class="search" id="q" placeholder="חיפוש פריט" value="${esc(q)}" autocomplete="off">
+  <div class="bar"><input class="search" id="q" placeholder="חיפוש פריט" value="${esc(q)}" autocomplete="off"><button class="btn sm" id="xlNow">ייצוא לאקסל</button>
   ${[['all','הכל'],['todo','לא נספרו'],['order','להזמנה'],['over','מעל התקן']].map(([k,t])=>`<button class="chip ${filter===k?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>
   ${list.map(rowHtml).join('')||'<div class="empty">אין פריטים שמתאימים לסינון.</div>'}`;
 }
@@ -268,18 +268,27 @@ function confirmOver(it,o,s){
 let xlLib=null;
 function loadXl(){return xlLib||(xlLib=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>{xlLib=null;no()};document.head.appendChild(s)}))}
 async function downloadXl(date,lines){
-  let X;try{X=await loadXl()}catch(e){toast('לא הצלחתי לטעון את רכיב האקסל. צריך חיבור לאינטרנט בפעם הראשונה.');return}
+  let X=null;try{X=await loadXl()}catch(e){X=null}
   const by={};(lines||[]).forEach(l=>by[l.id]=l);
   const rows=[['הזמנות אר-אל — '+dShow(date)],['מוצר','תקן','יחידה','מלאי','להזמין']];
   const ids=items.map(i=>i.id);(lines||[]).forEach(l=>{if(!ids.includes(l.id))ids.push(l.id)});
   ids.forEach(id=>{const it=items.find(i=>i.id===id)||{},l=by[id]||{};
     rows.push([l.name||it.name,l.std??it.std??'',l.unit||it.unit||'',l.stock??'',l.order>0?l.order:''])});
-  const n=(lines||[]).filter(l=>l.order>0).length;rows.push([]);rows.push(['סה"כ פריטים להזמנה',n]);
+  const ordL=(lines||[]).filter(l=>l.order>0);
+  const orows=[['להזמנה — אר-אל '+dShow(date)],['מוצר','כמות להזמין','יחידה']];
+  ids.forEach(id=>{const l=by[id];if(l&&l.order>0){const it=items.find(i=>i.id===id)||{};orows.push([l.name||it.name,l.order,l.unit||it.unit||''])}});
+  orows.push([]);orows.push(['סה"כ פריטים',ordL.length]);
+  if(!X){const all=orows.concat([[],[]],rows);const csv='\ufeff'+all.map(r=>r.map(c=>{c=String(c??'');return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')).join('\r\n');
+    return shareFile(new File([csv],'הזמנה אר-אל '+dShow(date).replace(/\./g,'-')+'.csv',{type:'text/csv'}))}
+  const wo=X.utils.aoa_to_sheet(orows);wo['!cols']=[{wch:52},{wch:12},{wch:10}];wo['!merges']=[{s:{r:0,c:0},e:{r:0,c:2}}];
   const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:52},{wch:8},{wch:8},{wch:8},{wch:10}];ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:4}}];
-  const wb=X.utils.book_new();wb.Workbook={Views:[{RTL:true}]};X.utils.book_append_sheet(wb,ws,'הזמנה');
+  const wb=X.utils.book_new();wb.Workbook={Views:[{RTL:true}]};X.utils.book_append_sheet(wb,wo,'להזמנה');X.utils.book_append_sheet(wb,ws,'ספירה מלאה');
   const buf=X.write(wb,{bookType:'xlsx',type:'array'});
   const name='הזמנה אר-אל '+dShow(date).replace(/\./g,'-')+'.xlsx';
   const file=new File([buf],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  return shareFile(file);
+}
+async function shareFile(file){const name=file.name;
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
 }
@@ -287,6 +296,7 @@ function orderText(date,lines){return `הזמנה אר-אל ${dShow(date)}\n`+li
 async function copyText(t){try{await navigator.clipboard.writeText(t);openModal(`<h2>הועתק</h2><p>טקסט ההזמנה הועתק. אפשר להדביק לספק בוואטסאפ או במייל.</p><div class="acts"><button class="btn" data-close>סגור</button></div>`)}
   catch(e){openModal(`<h2>טקסט ההזמנה</h2><p class="meta">סמן והעתק:</p><textarea readonly>${esc(t)}</textarea><div class="acts"><button class="btn" data-close>סגור</button></div>`)}}
 
+function curLines(){return items.map(it=>{const l=draft.lines[it.id]||{};return {id:it.id,name:it.name,unit:it.unit||'',std:it.std,stock:l.stock??null,suggested:sugg(it,l.stock),order:ordOf(it)??null}})}
 function summary(){
   const lines=items.map(it=>{const l=draft.lines[it.id]||{},s=sugg(it,l.stock),o=ordOf(it);return {id:it.id,name:it.name,unit:it.unit||'',std:it.std,stock:l.stock??null,suggested:s,order:o??null,ok:l.ok}});
   const ord=lines.filter(l=>l.order>0);
@@ -338,6 +348,7 @@ $('#main').addEventListener('click',e=>{
   else if(b.dataset.copy){const o=orders.find(x=>x.id===b.dataset.copy);copyText(orderText(o.date,o.lines))}
   else if(b.dataset.del){const id=b.dataset.del;openModal(`<h2>למחוק את ההזמנה?</h2><p>היא תוסר גם מחישוב הממוצעים.</p><div class="acts"><button class="btn" id="yd">מחק</button><button class="btn ghost" data-close>ביטול</button></div>`);$('#yd').onclick=()=>{closeModal();delOrder(id)}}
   else if(b.dataset.rm){const id=b.dataset.rm,it=items.find(x=>x.id===id);openModal(`<h2>למחוק פריט?</h2><p>${esc(it.name)}</p><div class="acts"><button class="btn" id="yr">מחק</button><button class="btn ghost" data-close>ביטול</button></div>`);$('#yr').onclick=()=>{items=items.filter(x=>x.id!==id);closeModal();saveItems()}}
+  else if(b.id==='xlNow'){downloadXl(draft.date,curLines())}
   else if(b.id==='bkOut'){copyText(JSON.stringify({v:1,items,orders,draft}))}
   else if(b.id==='bkIn'){openModal(`<h2>שחזור מגיבוי</h2><p class="meta">הדבק כאן את טקסט הגיבוי. הנתונים הנוכחיים יוחלפו.</p><textarea id="bkTxt"></textarea><div class="acts"><button class="btn" id="bkGo">שחזר</button><button class="btn ghost" data-close>ביטול</button></div>`);
     $('#bkGo').onclick=()=>{try{const d=JSON.parse($('#bkTxt').value);if(!Array.isArray(d.items))throw 0;items=d.items;orders=d.orders||[];draft=d.draft||{date:today(),lines:{}};LSset('items',{items});LSset('orders',orders);LSset('draft',draft);closeModal();render()}catch(e){$('#bkTxt').style.borderColor='var(--over)'}}}
